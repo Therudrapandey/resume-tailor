@@ -1,8 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import type { z } from "zod";
+import { TailorError } from "./errors";
 import { TailorResultSchema, type TailorResult } from "./schema";
 
-const client = new Anthropic(); // reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
+// One retry and a 50-second limit per try keep a stuck request inside the routes' 120 seconds
+const client = new Anthropic({ timeout: 50_000, maxRetries: 1 }); // reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
 
 export const MODEL = "claude-opus-5-5";
 
@@ -16,33 +19,21 @@ Rules:
 - Keep tips practical and specific (a course, a project idea, how to phrase adjacent experience).
 - Write in clear, plain English.`;
 
-export class TailorError extends Error {
-  constructor(
-    message: string,
-    public status = 500,
-  ) {
-    super(message);
-  }
-}
-
-export async function tailorResume(resume: string, jobDescription: string): Promise<TailorResult> {
+/** Sends one request and returns the reply in the shape of `schema`, or throws a `TailorError` that is safe to show. */
+export async function askClaude<Schema extends z.ZodType>(
+  schema: Schema,
+  system: string | Anthropic.Beta.BetaTextBlockParam[],
+  content: string,
+): Promise<z.infer<Schema>> {
   const response = await client.beta.messages.parse({
     model: MODEL,
     max_tokens: 16000,
     // On a safety-classifier refusal, the API retries on Anthropic's recommended fallback model.
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
-    output_config: {
-      effort: "medium",
-      format: betaZodOutputFormat(TailorResultSchema),
-    },
-    system: SYSTEM_PROMPT,
-    messages: [
-      {
-        role: "user",
-        content: `<resume>\n${resume}\n</resume>\n\n<job_description>\n${jobDescription}\n</job_description>\n\nAnalyse the fit and tailor the resume for this job.`,
-      },
-    ],
+    output_config: { effort: "medium", format: betaZodOutputFormat(schema) },
+    system,
+    messages: [{ role: "user", content }],
   });
 
   if (response.stop_reason === "refusal") {
@@ -54,7 +45,18 @@ export async function tailorResume(resume: string, jobDescription: string): Prom
   if (!response.parsed_output) {
     throw new TailorError("Could not parse the model's response. Please try again.", 502);
   }
+  const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens } = response.usage;
+  console.log(
+    `Claude: ${input_tokens} new, ${cache_creation_input_tokens ?? 0} cache-written, ${cache_read_input_tokens ?? 0} cache-read input tokens, ${output_tokens} output tokens`,
+  );
+  return response.parsed_output;
+}
 
-  const result = response.parsed_output;
+export async function tailorResume(resume: string, jobDescription: string): Promise<TailorResult> {
+  const result = await askClaude(
+    TailorResultSchema,
+    SYSTEM_PROMPT,
+    `<resume>\n${resume}\n</resume>\n\n<job_description>\n${jobDescription}\n</job_description>\n\nAnalyse the fit and tailor the resume for this job.`,
+  );
   return { ...result, matchScore: Math.max(0, Math.min(100, Math.round(result.matchScore))) };
 }

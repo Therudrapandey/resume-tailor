@@ -59,16 +59,29 @@ Get an API key from the [Claude Console](https://platform.claude.com/). Each ana
 
 > ⚠️ A public demo spends your API credits. Consider a spend limit in the Claude Console, or add rate limiting (see the roadmap).
 
+## PDF endpoint
+
+`POST /api/resume` takes structured facts and a job (`{ profile, job: { title, company, description } }`) and returns the tailored resume as data and as a base64 PDF.
+
+- Every rewritten line is checked against the fact it came from. If it adds a number, tool, employer or seniority the facts don't show, the original wording is used and listed in `rejected`.
+- If the Claude API can't be used (no credits, offline), the original bullets and skills are only reordered to match the job, and `method` is `"keywords"` instead of `"ai"`.
+- `GET /api/resume` says whether the server is up, without spending credits.
+
 ## Project structure
 
 ```
 src/
   app/
     page.tsx              # UI: inputs, score, gaps, rewritten bullets
-    api/tailor/route.ts   # POST endpoint, validation, error mapping
+    api/tailor/route.ts   # Analysis for the UI
+    api/resume/route.ts   # Tailored resume as a PDF, for other programs
   lib/
     schema.ts             # Zod schemas (request + AI output) and types
     tailor.ts             # Claude call, system prompt, stop-reason handling
+    build-resume.ts       # Tailored resume, checked line by line against the facts
+    resume-schema.ts      # Schemas for the facts, the job and the AI draft
+    resume-pdf.ts         # One-page, single-column PDF
+    errors.ts, http.ts    # Error messages, blocking requests from other sites
     sample.ts             # Fictional sample resume and job
 ```
 
@@ -76,7 +89,8 @@ src/
 
 - [ ] Upload a PDF or DOCX resume instead of pasting text
 - [ ] Stream results progressively for a faster first paint
-- [ ] Export the tailored resume as a PDF
+- [x] Export the tailored resume as a PDF (`/api/resume`)
+- [ ] A "Download PDF" button in the UI
 - [ ] Rate limiting per IP (e.g. Upstash) for the public demo
 - [ ] An evaluation script: a fixed set of resume and job pairs with expected score ranges, to catch prompt regressions
 - [ ] Cover-letter generator built from the same analysis
