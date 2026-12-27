@@ -1,36 +1,90 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Resume Tailor
 
-## Getting Started
+Paste your resume and a job description. The app returns:
 
-First, run the development server:
+- **A match score (0–100)** and a one-line verdict on the fit
+- **Matched skills** and the **ATS keywords** to include
+- **Skill gaps**, marked *required* or *nice-to-have*, each with a practical tip
+- **A tailored professional summary**
+- **Rewritten bullet points**, each next to the original and with the reason the new version is stronger
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+The prompt forbids inventing experience. When a stronger bullet needs a number the resume doesn't give, the rewrite leaves a placeholder such as `[X%]` for you to fill in.
+
+> 🔗 **Live demo:** _add your Vercel URL here_
+>
+> 📸 _Add a screenshot or GIF here (e.g. `docs/demo.gif`)_
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Frontend | Next.js (App Router), React, Tailwind CSS |
+| API | Next.js Route Handler (`/api/tailor`) |
+| AI | Claude (`claude-opus-5-5`) via the official `@anthropic-ai/sdk` |
+| Validation | Zod, shared by the input check, the model's output schema and the TypeScript types |
+
+## How it works
+
+```
+Browser ──POST /api/tailor──▶ Route handler ──▶ Claude (structured output)
+   ▲                           │ validate input (Zod)          │
+   └──────── typed JSON ◀──────┴── parse + validate ◀──────────┘
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. **Input validation:** the route checks that both texts are between 100 and 30,000 characters.
+2. **Structured outputs:** `client.beta.messages.parse()` with `betaZodOutputFormat(TailorResultSchema)` makes Claude return JSON that matches the schema in [`src/lib/schema.ts`](src/lib/schema.ts), with no fragile `JSON.parse` on free text.
+3. **Prompt design:** the system prompt in [`src/lib/tailor.ts`](src/lib/tailor.ts) sets the scoring rubric, a truthfulness rule and output limits.
+4. **Resilience:** the app handles `refusal` and `max_tokens` stop reasons and maps SDK errors (auth, rate limit) to clear messages. It also opts into server-side refusal fallbacks, so a false-positive safety decline is retried on another model.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Run it locally
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+git clone https://github.com/Therudrapandey/resume-tailor.git
+cd resume-tailor
+npm install
+cp .env.example .env.local   # then paste your Anthropic API key into it
+npm run dev
+```
 
-## Learn More
+Open http://localhost:3000 and click **Try with sample data**.
 
-To learn more about Next.js, take a look at the following resources:
+Get an API key from the [Claude Console](https://platform.claude.com/). Each analysis costs a few cents.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deploy (Vercel)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Push this repo to GitHub.
+2. Import it at [vercel.com/new](https://vercel.com/new).
+3. Add the environment variable `ANTHROPIC_API_KEY`.
+4. Deploy, then put the URL at the top of this README.
 
-## Deploy on Vercel
+> ⚠️ A public demo spends your API credits. Consider a spend limit in the Claude Console, or add rate limiting (see the roadmap).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project structure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/
+  app/
+    page.tsx              # UI: inputs, score, gaps, rewritten bullets
+    api/tailor/route.ts   # POST endpoint, validation, error mapping
+  lib/
+    schema.ts             # Zod schemas (request + AI output) and types
+    tailor.ts             # Claude call, system prompt, stop-reason handling
+    sample.ts             # Fictional sample resume and job
+```
+
+## Roadmap / ideas
+
+- [ ] Upload a PDF or DOCX resume instead of pasting text
+- [ ] Stream results progressively for a faster first paint
+- [ ] Export the tailored resume as a PDF
+- [ ] Rate limiting per IP (e.g. Upstash) for the public demo
+- [ ] An evaluation script: a fixed set of resume and job pairs with expected score ranges, to catch prompt regressions
+- [ ] Cover-letter generator built from the same analysis
+
+## What I learned
+
+_Write 3–5 bullets here about prompt design, structured outputs, error handling and anything that surprised you. Recruiters read this section._
+
+## License
+
+MIT
